@@ -5,13 +5,41 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 id=io.github.yapfast.Yapfast
-executable=$(realpath "${1:-target/release/yapfast}")
-[ -x "$executable" ] || { echo "no executable at $executable; build Yapfast first" >&2; exit 1; }
+# Keep a trailing newline visible so we can reject it too.
+IFS= read -r -d '' executable < <(realpath -z -- "${1:-target/release/yapfast}")
+if [[ ! -f $executable || ! -x $executable || $executable == *[[:cntrl:]]* ]]; then
+  echo "expected an executable file with a single-line path" >&2
+  exit 1
+fi
+
+# The desktop reader unescapes the value before parsing the Exec arguments.
+# Escape the quoted argument first, then double its backslashes for the file.
+argument=${executable//%/%%}
+argument=${argument//\\/\\\\}
+argument=${argument//\"/\\\"}
+argument=${argument//\$/\\\$}
+argument=${argument//\`/\\\`}
+command="\"${argument//\\/\\\\}\""
+# NixOS keeps the GPU's libraries out of the default search path.
+if [[ -d /run/opengl-driver/lib ]]; then
+  command="env LD_LIBRARY_PATH=/run/opengl-driver/lib $command"
+elif [[ $executable == *%* ]]; then
+  # GIO looks up the executable before expanding %% to a literal percent.
+  command="env $command"
+fi
+
 data=${XDG_DATA_HOME:-$HOME/.local/share}
 install -Dm644 assets/icons/app/icon.svg "$data/icons/hicolor/scalable/apps/$id.svg"
 mkdir -p "$data/applications"
-# NixOS keeps the GPU's libraries out of the default search path.
-command=$executable
-[ -d /run/opengl-driver/lib ] && command="env LD_LIBRARY_PATH=/run/opengl-driver/lib $executable"
-sed "s|^Exec=yapfast|Exec=$command|" "packaging/linux/$id.desktop" > "$data/applications/$id.desktop"
-echo "installed $data/applications/$id.desktop, running $executable"
+entry=$data/applications/$id.desktop
+temporary=$(mktemp "$entry.XXXXXX")
+trap 'rm -f -- "$temporary"' EXIT
+while IFS= read -r line; do
+  if [[ $line == 'Exec=yapfast '* ]]; then
+    line="Exec=$command${line#Exec=yapfast}"
+  fi
+  printf '%s\n' "$line"
+done < "packaging/linux/$id.desktop" > "$temporary"
+chmod 644 "$temporary"
+mv -- "$temporary" "$entry"
+echo "installed $entry, running $executable"

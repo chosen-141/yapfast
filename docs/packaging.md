@@ -378,7 +378,10 @@ On Linux the window's app ID is `io.github.yapfast.Yapfast` (`src/icon.rs`).
 Wayland desktops show a window's icon only through the desktop entry of that
 name, `packaging/linux/io.github.yapfast.Yapfast.desktop`;
 `scripts/install-desktop-entry [EXECUTABLE]` installs it and the icon for
-this user, running `target/release/yapfast` unless told otherwise. The
+this user, running `target/release/yapfast` unless told otherwise. Pass a
+path with spaces as one argument, for example
+`scripts/install-desktop-entry "$HOME/My builds/yapfast"`. The launcher
+passes a Yapfast link to that executable with `--open-link`. The
 AppImage installs nothing, so Yapfast run from one writes the entry and the
 icon to `~/.local/share` itself before it opens its window
 (`src/desktop_entry.rs`), with Exec and TryExec naming the AppImage. It
