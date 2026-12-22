@@ -194,6 +194,7 @@ def parse_po(path):
     """{(context, text): {"plural", "forms", "fuzzy"}} and the header text."""
     entries = {}
     header = ""
+    locations = {}
     if not path.exists():
         return entries, header
     block = []
@@ -205,7 +206,16 @@ def parse_po(path):
         forms = {}
         fuzzy = False
         field = None
-        for line in block:
+        seen = set()
+        for number, line in block:
+            # An entry needs a blank line before the next one. A repeated
+            # field would overwrite the text or one of its plural forms.
+            if line.startswith(("msgctxt ", "msgid ", "msgid_plural ", "msgstr ", "msgstr[")):
+                label = line.split()[0]
+                slot = "msgstr[0]" if label == "msgstr" else label
+                if slot in seen:
+                    raise SystemExit(f"{path}:{number}: repeated {label} in one entry")
+                seen.add(slot)
             if line.startswith("#,"):
                 fuzzy |= "fuzzy" in line
             elif line.startswith("#"):
@@ -234,17 +244,26 @@ def parse_po(path):
                 else:
                     forms[field[1]] += more
         nonlocal header
+        if text is not None:
+            key = (context or "", text)
+            start = block[0][0]
+            if key in locations:
+                raise SystemExit(
+                    f"{path}:{start}: duplicate msgid {text!r} in context {key[0]!r} "
+                    f"(first entry at line {locations[key]})"
+                )
+            locations[key] = start
         if text == "":
             header = forms.get(0, "")
         elif text is not None:
             entries[(context, text)] = {"plural": plural, "forms": forms, "fuzzy": fuzzy}
 
-    for line in path.read_text().splitlines():
+    for number, line in enumerate(path.read_text().splitlines(), 1):
         if line.strip() == "":
             finish()
             block = []
         else:
-            block.append(line.strip())
+            block.append((number, line.strip()))
     finish()
     return entries, header
 
@@ -296,6 +315,8 @@ def write_pot(texts):
 
 
 def update(texts, only):
+    # Check every requested language before replacing the template or a catalog.
+    pending = []
     for code, (_, plural_key) in sorted(LANGUAGES.items()):
         if only and code != only:
             continue
@@ -312,9 +333,13 @@ def update(texts, only):
                 added += 1
             write_entry(out, key, plural, files, nforms, known)
         dropped = len(set(old) - set(texts))
+        summary = f"{code}: {kept} kept, {added} new, {dropped} dropped"
+        pending.append((path, "\n".join(out), summary))
+    write_pot(texts)
+    for path, contents, summary in pending:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("\n".join(out))
-        print(f"{code}: {kept} kept, {added} new, {dropped} dropped")
+        path.write_text(contents)
+        print(summary)
 
 
 # ---------------------------------------------------------------------------
@@ -409,7 +434,6 @@ def main():
     if args.command == "extract":
         write_pot(texts)
     elif args.command == "update":
-        write_pot(texts)
         update(texts, args.language)
     elif args.command == "check":
         sys.exit(1 if check(texts) else 0)
