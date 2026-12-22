@@ -141,6 +141,11 @@ ARM64 PC before the first stable release that carries them.
 Put every build's packages in one clean directory, without the builds' own
 `SHA256SUMS.txt` files. Each build zips the same source snapshot, so `cmp` the
 `Yapfast-VERSION-source.zip` files and keep one.
+The snapshot includes the tracked plugin examples, bundles, schemas and SDK.
+The manifest tests compile two of those examples into the test binary, and
+the plugin tests read the sample bundles at run time. Untracked local files
+stay out of the snapshot.
+
 In that directory run `sha256sum -- * > SHA256SUMS.txt`, then sign it
 ([Signing releases](#signing-releases)).
 
